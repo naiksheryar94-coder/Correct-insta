@@ -1,0 +1,17 @@
+import express from "express";
+import cors from "cors";
+import PostPeer from "@postpeer/node";
+const app=express();
+app.use(cors({origin:process.env.ALLOWED_ORIGIN||"*"}));
+app.use(express.json({limit:"1mb"}));
+const apiKey=process.env.POSTPEER_API_KEY;
+const client=apiKey?new PostPeer({apiKey,baseURL:"https://api.postpeer.dev",timeout:30000,maxRetries:1}):null;
+const ready=(_req,res,next)=>client?next():res.status(503).json({error:"Backend missing POSTPEER_API_KEY."});
+app.get("/health",(_req,res)=>res.json({ok:true}));
+app.get("/api/auth-check",ready,async(_req,res)=>{try{await client.health.verifyAccessKey();res.json({ok:true});}catch(e){res.status(401).json({error:e.message});}});
+app.get("/api/integrations",ready,async(_req,res)=>{try{const r=await client.connect.integrations.list({query:{platform:"instagram",limit:100}});res.json(r.data);}catch(e){res.status(502).json({error:e.message});}});
+app.get("/api/connect/instagram",ready,async(_req,res)=>{try{const r=await client.connect.getOAuthUrl({path:{platform:"instagram"},query:{}});res.json(r.data);}catch(e){res.status(502).json({error:e.message});}});
+app.get("/api/conversations",ready,async(req,res)=>{const accountId=String(req.query.accountId||"");if(!accountId)return res.status(400).json({error:"accountId is required"});try{const r=await client.listConversations({query:{platform:"instagram",accountId,limit:50}});res.json(r.data);}catch(e){res.status(502).json({error:e.message});}});
+app.get("/api/conversations/:id",ready,async(req,res)=>{const accountId=String(req.query.accountId||"");if(!accountId)return res.status(400).json({error:"accountId is required"});try{const r=await client.getConversationMessages({path:{conversationId:req.params.id},query:{platform:"instagram",accountId,limit:50}});res.json(r.data);}catch(e){res.status(502).json({error:e.message});}});
+app.post("/api/messages",ready,async(req,res)=>{const{accountId,recipientId,text}=req.body||{};if(!accountId||!recipientId||typeof text!=="string"||!text.trim())return res.status(400).json({error:"accountId, recipientId and text are required"});try{const r=await client.sendMessage({body:{platform:"instagram",accountId,recipientId,text:text.trim()}});res.json(r.data);}catch(e){res.status(502).json({error:e.message});}});
+app.listen(Number(process.env.PORT||3000),()=>console.log("PostPeer proxy listening"));
